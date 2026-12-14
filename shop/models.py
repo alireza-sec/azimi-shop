@@ -1,3 +1,4 @@
+import uuid
 from decimal import Decimal
 from django.conf import settings
 from django.db import models
@@ -269,3 +270,29 @@ class StockMovement(models.Model):
     class Meta:
         ordering = ['-created_at', '-id']
         constraints = [models.CheckConstraint(condition=~models.Q(quantity_change=0), name='stock_movement_nonzero')]
+
+
+class ListRevision(models.Model):
+    key = models.CharField(max_length=100, primary_key=True)
+    value = models.PositiveBigIntegerField(default=0)
+
+
+class ListSnapshot(models.Model):
+    """Frozen rows, rather than IDs: edits and deletions cannot move a page."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    scope = models.CharField(max_length=30)
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.CASCADE)
+    filters = models.JSONField(default=dict)
+    revision = models.PositiveBigIntegerField()
+    total = models.PositiveIntegerField()
+    page_size = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+
+class ListSnapshotPage(models.Model):
+    snapshot = models.ForeignKey(ListSnapshot, on_delete=models.CASCADE, related_name='pages')
+    number = models.PositiveIntegerField()
+    rows = models.JSONField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['snapshot', 'number'], name='unique_snapshot_page')]

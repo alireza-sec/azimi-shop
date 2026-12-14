@@ -4,16 +4,17 @@ const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
 let app;
-const context={Vue:{createApp(options){app=options;return {mount(){}};}},URLSearchParams,URL};
+const context={Vue:{markRaw:v=>v,createApp(options){app=options;return {mount(){}};}},URLSearchParams,URL};
 context.AbortController=AbortController;
 context.setTimeout=()=>1;
 context.clearTimeout=()=>{};
+vm.runInNewContext(fs.readFileSync(`${__dirname}/static/shop/pagination.js`,'utf8'),context);
 vm.runInNewContext(fs.readFileSync(`${__dirname}/static/shop/addresses.js`,'utf8'),context);
 vm.runInNewContext(fs.readFileSync(`${__dirname}/static/shop/commerce.js`,'utf8'),context);
 vm.runInNewContext(fs.readFileSync(`${__dirname}/static/shop/account.js`,'utf8'),context);
 vm.runInNewContext(fs.readFileSync(`${__dirname}/static/shop/updates.js`,'utf8'),context);
 vm.runInNewContext(fs.readFileSync(`${__dirname}/static/shop/app.js`,'utf8'),context);
-function store(){const state=app.data();for(const [name,fn] of Object.entries(app.methods))state[name]=fn.bind(state);return state;}
+function store(){const state=app.data();for(const [name,fn] of Object.entries(app.methods))state[name]=fn.bind(state);Object.defineProperty(state,'previewCategories',{get:()=>app.computed.previewCategories.call(state)});return state;}
 const sample=[
  {id:1,slug:'rice',name:'برنج ایرانی',description:'یک کیلو',category:1,category_name:'مواد غذایی',price:'200',compare_at_price:'250'},
  {id:2,slug:'tea',name:'چای',description:'ایرانی',category:1,category_name:'مواد غذایی',price:'100'},
@@ -49,14 +50,14 @@ test('account deep links select sections and invalid sections fall back to overv
 
 test('saved profile persists through API and prefills checkout',async()=>{
  const state=store();state.show=()=>{};
- state.api=async(url,options)=>{assert.equal(url,'/api/account/profile/');assert.equal(options.method,'PATCH');return {first_name:'Ali',phone:'09120000000',address:'Tehran'};};
+ state.api=async(url,options)=>{assert.equal(url,'/api/account/profile/?compact=1');assert.equal(options.method,'PATCH');return {first_name:'Ali',phone:'09120000000',address:'Tehran'};};
  await state.saveProfile({address:'Tehran'});assert.equal(state.profile.address,'Tehran');assert.equal(state.checkout.shipping_address,'Tehran');assert.equal(state.checkout.phone,'09120000000');assert.equal(state.profileSaving,false);
 });
 
-test('switching the default address updates checkout and retains all saved addresses',()=>{
+test('switching the default address reloads only the default address for checkout',async()=>{
  const state=store();state.show=()=>{};state.profile.first_name='Ali';
  const addresses=[{id:1,address:'Home',is_default:false},{id:2,address:'Work',is_default:true}];
- state.applyAddresses(addresses);assert.equal(state.checkout.shipping_address,'Work');assert.equal(state.profile.addresses.length,2);assert.equal(state.profile.first_name,'Ali');
+ state.api=async()=>({first_name:'Ali',default_address:addresses[1],addresses:[addresses[1]]});await state.applyAddresses(addresses);assert.equal(state.checkout.shipping_address,'Work');assert.equal(state.profile.addresses.length,1);assert.equal(state.profile.first_name,'Ali');
 });
 
 test('history navigation retains filters and product return links without a hash',()=>{
@@ -160,4 +161,36 @@ test('gallery cover selection and switching retain the fallback for existing pro
 test('parent category filtering includes descendants without looping over malformed trees',()=>{
  const state=store();state.categories=[{id:1,slug:'food',parent:null},{id:2,slug:'rice',parent:1},{id:3,slug:'small',parent:2}];state.products=[{id:10,category:3,name:'Rice',description:'',category_name:'Rice'}];state.category='food';
  assert.equal(state.categoryIds('food').size,3);assert.equal(app.computed.filtered.call(state).length,1);state.categories[0].parent=3;assert.equal(state.categoryIds('food').size,3);
+});
+
+test('search begins idle, ignores whitespace, and clearing removes stale filters',()=>{
+ const state=store();assert.equal(app.computed.hasSearchQuery.call(state),false);
+ state.query='  \u200c  ';assert.equal(app.computed.hasSearchQuery.call(state),false);
+ state.query='برنج';assert.equal(app.computed.hasSearchQuery.call(state),true);
+ state.category='food';state.sort='asc';let updates=0;state.filters=()=>updates++;
+ state.clearSearch();assert.equal(state.query,'');assert.equal(state.category,'');assert.equal(state.sort,'newest');assert.equal(updates,1);
+});
+
+test('category grid placeholders are replaced by real category records',()=>{
+ const state=store();const placeholders=app.computed.categoryTiles.call(state);
+ assert.equal(placeholders.length,6);assert(placeholders.every(c=>c.placeholder));
+ state.category=placeholders[0].slug;assert.equal(app.computed.selectedCategory.call(state).id,placeholders[0].id);assert.equal(state.categoryLink(placeholders[0]),'/categories?category=preview-category-1');
+ state.categories=[{id:1,slug:'food',name:'Food'}];state.category='food';
+ assert.equal(app.computed.categoryTiles.call(state)[0].id,1);assert.equal(app.computed.selectedCategory.call(state).name,'Food');
+});
+
+test('order refresh keeps the popup pending, prevents duplicate requests, and closes after success',async()=>{
+ const timer=context.setTimeout;context.setTimeout=(fn,ms)=>{if(ms<1000)queueMicrotask(fn);return 1;};
+ try{const state=store();let complete,calls=0;state.api=()=>{calls++;return new Promise(resolve=>complete=resolve);};
+ const request=state.refreshOrders();assert.equal(state.ordersLoading,true);assert.equal(state.ordersRefreshing,true);
+ await state.refreshOrders();assert.equal(calls,1);complete({snapshot:'orders-test',page:1,total:1,total_pages:1,results:[{id:42}]});await request;
+ assert.equal(state.orders[0].id,42);assert.equal(state.ordersRefreshing,false);assert.equal(state.ordersLoading,false);
+ }finally{context.setTimeout=timer;}
+});
+
+test('order refresh closes on failure and reports a timeout without losing existing orders',async()=>{
+ const timer=context.setTimeout;context.setTimeout=(fn,ms)=>{if(ms<1000)queueMicrotask(fn);return 1;};
+ try{const state=store();state.orders=[{id:7}];state.show=()=>{};state.api=async()=>{const error=Error('timeout');error.name='AbortError';throw error;};
+ await state.refreshOrders();assert.equal(state.ordersRefreshing,false);assert.equal(state.ordersLoading,false);assert.equal(state.orders[0].id,7);assert(state.ordersError.includes('طول کشید'));
+ }finally{context.setTimeout=timer;}
 });

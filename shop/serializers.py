@@ -63,9 +63,10 @@ class ProfileSerializer(serializers.Serializer):
 
 
 class CategorySerializer(serializers.ModelSerializer):
+    product_count = serializers.IntegerField(read_only=True, default=0)
     class Meta:
         model = Category
-        fields = ['id', 'name', 'slug', 'parent', 'position']
+        fields = ['id', 'name', 'slug', 'parent', 'position', 'product_count']
 
 
 class ProductSerializer(serializers.ModelSerializer):

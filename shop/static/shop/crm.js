@@ -48,7 +48,7 @@
    const data=await response.json().catch(()=>{throw Error('ذخیره انجام نشد. اتصال و دسترسی خود را بررسی کنید.');});
    if(response.status===422){body.innerHTML=data.html;body.querySelector('[aria-invalid=true],.errorlist')?.focus();return;}
    if(!response.ok)throw Error('ذخیره محصول انجام نشد. دوباره تلاش کنید.');
-   const rows=document.getElementById('crm-product-rows');rows.insertAdjacentHTML('afterbegin',data.row_html);rows.firstElementChild.classList.add('crm-new-row');
+   document.dispatchEvent(new Event('crm-list-changed'));
    document.getElementById('crm-product-count').textContent=data.product_count;
    loaded=false;saving=false;close();
    const toast=document.getElementById('crm-toast');toast.textContent='محصول با موفقیت اضافه شد.';toast.hidden=false;clearTimeout(toast.dismissTimer);toast.dismissTimer=setTimeout(()=>toast.hidden=true,3500);

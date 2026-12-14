@@ -1,0 +1,4 @@
+/* Match the store and CRM accent without altering Django admin's layout. */
+:root{--primary:#c62835;--secondary:#941d2c;--accent:#ffe3e6;--header-bg:#941d2c;--header-link-color:#fff;--breadcrumbs-bg:#b42331;--link-fg:#b42331;--link-hover-color:#8f1d2a;--link-selected-fg:#8f1d2a;--button-bg:#c62835;--button-hover-bg:#a61e2b;--default-button-bg:#941d2c;--default-button-hover-bg:#751622;--selected-bg:#fce8ea;--selected-row:#fff1f2}
+html[data-theme="dark"]{--link-fg:#f29aa3;--link-hover-color:#ffc1c8;--link-selected-fg:#ffc1c8;--selected-bg:#45252b;--selected-row:#382126}
+@media(prefers-color-scheme:dark){html[data-theme="auto"]{--link-fg:#f29aa3;--link-hover-color:#ffc1c8;--link-selected-fg:#ffc1c8;--selected-bg:#45252b;--selected-row:#382126}}

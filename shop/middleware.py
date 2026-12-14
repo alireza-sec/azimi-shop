@@ -35,6 +35,6 @@ class FrontendCacheMiddleware:
         response = self.get_response(request)
         if response.get('Content-Type', '').startswith('text/html'):
             patch_cache_control(response, private=True, no_cache=True)
-        elif request.path_info.startswith(('/api/auth/', '/api/account/', '/api/cart/', '/api/orders/')):
+        elif request.path_info.startswith(('/api/auth/', '/api/account/', '/api/cart/', '/api/orders/', '/api/lists/')):
             patch_cache_control(response, private=True, no_store=True)
         return response

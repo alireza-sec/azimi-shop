@@ -190,3 +190,48 @@ Verification:
 python manage.py test
 node --test shop/frontend.test.cjs
 ```
+
+Storefront products, search results, category grids, customer orders, addresses,
+and CRM product/order/category/user tables use snapshot pagination. Public and
+account lists have 12 rows per page; CRM tables have 20. Django's `Paginator`
+creates durable JSON pages in `ListSnapshotPage`, rather than sending the entire
+list to the phone. Ordering, search, and category filtering happen on the server.
+
+`POST /api/lists/<scope>/` creates or reuses a snapshot. Fetch a frozen page with
+`GET /api/lists/<scope>/<uuid>/?page=2`; `?check=1` reports displayed-data changes.
+The shared `SnapshotPager` keeps only current/previous/next pages per list,
+prefetches adjacent pages, aborts obsolete requests, and evicts distant pages.
+Only the current page is rendered. It never uses localStorage for private lists.
+Storefront pagination uses Vue; CRM uses the same cache with its existing JS.
+Cart contents, order lines, banner previews, and form choices remain complete
+within their parent view; they are not independent paginated browsing lists.
+
+Visible tabs check for updates every 30 seconds and on focus/reconnection. An
+animated Persian notice offers a fresh snapshot; accepting returns to page one.
+Failed requests preserve the current snapshot and expose retry controls. Snapshot
+rows and page counts survive edits, additions, and deletions for seven days.
+Expired snapshots return HTTP 410 and request explicit refresh. Private snapshots
+require the same account, and every CRM page request rechecks active staff access.
+Checkout always validates current stock and prices independently of snapshots.
+
+Model save/delete signals maintain revision counters; audited order transitions
+also invalidate through their history records. Future import jobs using
+`bulk_create`, `bulk_update`, raw SQL, or `QuerySet.update` must explicitly call
+`shop.list_signals.bump` for affected scope keys, because Django bypasses model
+signals for these operations. Normal storefront, CRM, and admin writes are covered.
+
+Run this maintenance command daily in production to bound snapshot disk usage:
+
+```powershell
+python manage.py prune_list_snapshots
+```
+
+Pagination verification:
+
+```powershell
+python manage.py test shop
+node --test shop/frontend.test.cjs shop/pagination.test.cjs
+# Optional, with isolated Chrome debugging on 9223:
+node shop/browser-pagination-smoke.cjs http://127.0.0.1:8000
+node shop/browser-commerce-smoke.cjs http://127.0.0.1:8000
+```

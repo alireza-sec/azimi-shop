@@ -25,7 +25,9 @@ const assert = require('node:assert/strict');
   if(pending.has(m.id)){const {resolve,reject}=pending.get(m.id);pending.delete(m.id);m.error?reject(Error(JSON.stringify(m.error))):resolve(m.result);}
   if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text);
   if(m.method==='Fetch.requestPaused'){
-   const url=new URL(m.params.request.url);const data=fixtures[url.pathname];
+   const url=new URL(m.params.request.url);let data=fixtures[url.pathname];
+   if(url.pathname.startsWith('/api/lists/')){const scope=url.pathname.split('/')[3],results=scope==='products'?[product]:scope==='categories'?[{id:888,name:'مواد غذایی',slug:'food',parent:null}]:scope==='addresses'?[address]:fixtures['/api/orders/'];data=url.searchParams.has('check')?{changed:false}:{snapshot:scope+'-fixture',page:1,total:results.length,total_pages:1,results};}
+   if(url.pathname==='/api/products/'+product.slug+'/')data=product;
    if(url.hostname==='example.test')await send('Fetch.fulfillRequest',{requestId:m.params.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'image/svg+xml'}],body:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#c9b7df"/></svg>').toString('base64')});
    else if(data!==undefined)await send('Fetch.fulfillRequest',{requestId:m.params.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'application/json'}],body:Buffer.from(JSON.stringify(data)).toString('base64')});
    else await send('Fetch.continueRequest',{requestId:m.params.requestId});
@@ -39,6 +41,7 @@ const assert = require('node:assert/strict');
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await send('Page.navigate',{url:base+'/home'});
   await wait(`document.querySelector('.slide h2')?.innerText==='پیشنهاد ویژه'`);
+  await evaluate(`window.commerceNavigationToken='same-app-instance'`);
   await evaluate(`document.querySelector('.slide a').click()`);
   await wait(`document.querySelectorAll('.gallery-thumbnails button').length===2`);
   await evaluate(`document.querySelectorAll('.gallery-thumbnails button')[1].click()`);
@@ -67,6 +70,7 @@ const assert = require('node:assert/strict');
   const layout=await evaluate(`({columns:getComputedStyle(document.querySelector('.account-layout')).gridTemplateColumns,sidebar:getComputedStyle(document.querySelector('.account-sidebar')).display,overflow:document.documentElement.scrollWidth>innerWidth})`);
   assert.equal(layout.sidebar,'block');assert.equal(layout.overflow,false);assert(layout.columns.startsWith('280px'));
   assert.deepEqual(errors,[]);
+  assert.equal(await evaluate(`window.commerceNavigationToken`),'same-app-instance','Internal links must not reload the document');
   console.log(JSON.stringify({banner:true,gallery:true,deliveryTotal:true,pickup:true,timeline:true,addressFields:true,desktopLayout:layout,runtimeErrors:errors}));
  }finally{await send('Fetch.disable');ws.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -73,10 +73,12 @@ def frontend_version(request):
 @translation.override('fa')
 def crm(request):
     context = {
-        'products': Product.objects.select_related('category').all(),
-        'categories': Category.objects.all(),
-        'orders': Order.objects.select_related('user').all(),
-        'users': User.objects.all().order_by('-date_joined'),
+        'products': Product.objects.select_related('category').order_by('-id')[:20],
+        'categories': Category.objects.order_by('position', 'name', 'id')[:20],
+        'orders': Order.objects.select_related('user').order_by('-created_at', '-id')[:20],
+        'users': User.objects.order_by('-date_joined', '-id')[:20],
+        'product_total': Product.objects.count(), 'order_total': Order.objects.count(),
+        'user_total': User.objects.count(), 'pending_total': Order.objects.filter(status='pending').count(),
     }
     return render(request, 'shop/crm.html', context)
 
@@ -292,7 +294,8 @@ def profile(request):
             customer.save()
     else:
         customer = CustomerProfile.objects.filter(user=request.user).first()
-    addresses = list(ShippingAddress.objects.filter(user=request.user))
+    compact = request.query_params.get('compact') == '1'
+    addresses = list(ShippingAddress.objects.filter(user=request.user, **({'is_default': True} if compact else {})))
     return Response({
         'first_name': request.user.first_name,
         'last_name': request.user.last_name,
@@ -300,6 +303,7 @@ def profile(request):
         'phone': customer.phone if customer else '',
         'address': next((item.address for item in addresses if item.is_default), ''),
         'addresses': ShippingAddressSerializer(addresses, many=True).data,
+        'default_address': ShippingAddressSerializer(next((a for a in addresses if a.is_default), None)).data if any(a.is_default for a in addresses) else None,
     })
 
 
@@ -321,5 +325,5 @@ def shipping_addresses(request, address_id=None):
             ShippingAddress.objects.filter(user=request.user, is_default=True).update(is_default=False)
         # A default can only be replaced by choosing another address, never unset alone.
         serializer.save(user=request.user, is_default=make_default or bool(instance and instance.is_default))
-        data = ShippingAddressSerializer(ShippingAddress.objects.filter(user=request.user), many=True).data
+        data = ShippingAddressSerializer([serializer.instance] if request.query_params.get('compact') == '1' else ShippingAddress.objects.filter(user=request.user), many=True).data
     return Response(data, status=201 if instance is None else 200)

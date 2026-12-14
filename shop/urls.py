@@ -1,5 +1,6 @@
 from django.urls import path, re_path
 from . import views
+from . import pagination
 
 urlpatterns = [
     path('', views.storefront, name='storefront'),
@@ -9,6 +10,10 @@ urlpatterns = [
     path('crm/<str:kind>/add/', views.crm_edit, name='crm-add'),
     path('crm/<str:kind>/<int:object_id>/edit/', views.crm_edit, name='crm-edit'),
     path('api/products/', views.products, name='products'),
+    path('api/products/<slug:slug>/', pagination.product_detail, name='product-detail'),
+    path('api/category/<slug:slug>/', pagination.category_detail, name='category-detail'),
+    path('api/lists/<str:scope>/', pagination.list_pages, name='list-create'),
+    path('api/lists/<str:scope>/<uuid:snapshot_id>/', pagination.list_pages, name='list-page'),
     path('api/store/', views.store_config, name='store-config'),
     path('api/frontend-version/', views.frontend_version, name='frontend-version'),
     path('api/categories/', views.categories, name='categories'),
