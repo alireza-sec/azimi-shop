@@ -19,3 +19,5 @@ htmlcov/
 *.sqlite3-wal
 *.sqlite3-shm
 *.log
+data/
+media/

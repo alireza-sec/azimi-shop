@@ -1,5 +1,87 @@
 # Shop
 
+## Docker
+
+The image runs Django and the existing Vue frontend together with Gunicorn and
+WhiteNoise. Production CSS/JS are collected during the image build. SQLite lives
+at `/data/db.sqlite3` in the `shop_data` named volume, outside the image. The image
+runs as user 10001; application code stays owned by root. Product pictures
+currently use external URLs; `/data/media` is reserved for future uploads, which
+will need a media-serving configuration when uploads are implemented.
+
+Install Docker Desktop with Linux containers and Docker Compose enabled. Then:
+
+```powershell
+Copy-Item .env.example .env
+python -c "import secrets; print(secrets.token_urlsafe(64))"
+# Paste the generated value into DJANGO_SECRET_KEY in .env.
+docker compose config --quiet
+docker compose up --build -d
+docker compose exec web python manage.py createsuperuser
+```
+
+Open `http://localhost:8000/`, `/crm/`, or `/admin/`. Compose reads `.env`; normal
+non-Docker Django commands continue to use the shell environment. Keep `.env`
+private. It and the local virtualenv, SQLite files, backups, and Git history are
+excluded from the image. Compose refuses to start without a secret key.
+
+The default container uses `DEBUG=false`, one Gunicorn worker, four threads, and
+same-origin requests. Gunicorn is a Linux-only dependency on Windows installs.
+Schema migrations run before the web server starts; a failed migration stops the
+container. Set `RUN_MIGRATIONS=false` only when running migrations separately.
+Use one web replica with SQLite. Switching to multiple replicas requires a shared
+database and a coordinated migration step.
+
+For development with source mounts, automatic Python reloads, and the existing
+frontend ETag/update detection:
+
+```powershell
+docker compose -f compose.yaml -f compose.dev.yaml up --build
+```
+
+Edit `.env` to change `SHOP_PORT`. For phone access on the same Wi-Fi, set
+`SHOP_BIND_ADDRESS=0.0.0.0`, add the computer's current Wi-Fi IP to
+`DJANGO_ALLOWED_HOSTS`, and add `http://IP:PORT` to
+`DJANGO_CSRF_TRUSTED_ORIGINS`. Allow that port through the local firewall.
+Keep the localhost entries for access from this computer.
+
+For an HTTPS deployment, set the real domain in `DJANGO_ALLOWED_HOSTS`, put the
+HTTPS origin in `DJANGO_CSRF_TRUSTED_ORIGINS`, and enable the three secure
+redirect/cookie options in `.env`. Terminate TLS at a reverse proxy and keep the
+application port private. Enable `DJANGO_TRUST_PROXY_HEADERS` only if that proxy
+replaces `X-Forwarded-Proto` and clients cannot reach Gunicorn directly. For a
+proxy running in Docker, connect it to the web service's network and forward to
+`web:8000`. Health checks use `/healthz/`, check database connectivity, and remain
+available over the container's internal HTTP connection.
+
+Useful commands:
+
+```powershell
+docker compose logs -f web
+docker compose exec web python manage.py check --deploy
+docker compose exec web python manage.py prune_list_snapshots
+docker compose down
+# Rebuild after production code changes:
+docker compose up --build -d
+```
+
+`docker compose down` keeps the data volume; `docker compose down -v` deletes it.
+The first container starts with a fresh database: your current local `db.sqlite3`
+is deliberately not imported or modified. Back up a running container's database
+consistently using SQLite's backup API, then copy the backup out of the volume:
+
+```powershell
+New-Item -ItemType Directory -Force backups
+docker compose exec web python -c "import sqlite3; source=sqlite3.connect('/data/db.sqlite3'); target=sqlite3.connect('/data/shop-backup.sqlite3'); source.backup(target); target.close(); source.close()"
+docker compose cp web:/data/shop-backup.sqlite3 ./backups/shop-docker.sqlite3
+```
+
+Run `prune_list_snapshots` daily through your deployment scheduler. SQLite snapshots
+and customer data persist across container restarts and image rebuilds.
+Deployment references: [Django settings](https://docs.djangoproject.com/en/5.2/ref/settings/),
+[Compose environment variables](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/),
+and [Gunicorn package](https://pypi.org/project/gunicorn/).
+
 ## Future integration apps
 
 Two provider-neutral Django apps are installed as scaffolds:

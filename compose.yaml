@@ -1,0 +1,29 @@
+services:
+  web:
+    build: .
+    image: azimi-shop:local
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    environment:
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
+      DJANGO_DB_PATH: /data/db.sqlite3
+      DJANGO_MEDIA_ROOT: /data/media
+    ports:
+      - "${SHOP_BIND_ADDRESS:-127.0.0.1}:${SHOP_PORT:-8000}:8000"
+    volumes:
+      - shop_data:/data
+    stop_grace_period: 40s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  shop_data:
