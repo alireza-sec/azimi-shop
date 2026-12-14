@@ -1,0 +1,5 @@
+<form method="post" action="{% url 'crm-add' kind='product' %}" id="crm-product-form">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <div class="crm-product-form-actions"><button class="action" type="submit">ذخیره محصول</button><button class="crm-modal-cancel" type="button" data-close-product>انصراف</button></div>
+</form>

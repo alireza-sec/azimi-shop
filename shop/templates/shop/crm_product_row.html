@@ -1,0 +1,1 @@
+<tr id="crm-product-{{ item.id }}"><td>{{ item.name }}</td><td>{{ item.category.name }}</td><td>{{ item.price }}</td><td>{{ item.quantity }}</td><td><span class="pill">{% if item.is_disabled %}غیرفعال{% elif item.quantity %}موجود{% else %}ناموجود{% endif %}</span></td><td><a href="/crm/product/{{ item.id }}/edit/">ویرایش</a></td></tr>
