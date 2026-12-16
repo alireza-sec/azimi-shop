@@ -15,6 +15,7 @@ services:
         condition: service_healthy
     environment:
       SHOP_DOMAIN: ${SHOP_DOMAIN:-azimi-shop.ir}
+      NO_PROXY: web,localhost,127.0.0.1
     ports:
       - "80:80"
       - "443:443"
