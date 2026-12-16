@@ -39,7 +39,7 @@ class ContainerConfigurationTests(SimpleTestCase):
         environment = {**os.environ, 'DJANGO_SETTINGS_MODULE': 'config.settings',
                        'DJANGO_DEBUG': 'false', 'DJANGO_SECRET_KEY': 'test-only-container-key',
                        'DJANGO_ALLOWED_HOSTS': 'shop.example, localhost',
-                       'DJANGO_DB_PATH': '/data/test.sqlite3', 'DJANGO_MEDIA_ROOT': '/data/media',
+                       'DJANGO_DB_ENGINE': 'sqlite', 'DJANGO_DB_PATH': '/data/test.sqlite3', 'DJANGO_MEDIA_ROOT': '/data/media',
                        'DJANGO_CSRF_TRUSTED_ORIGINS': 'https://shop.example',
                        'DJANGO_TRUST_PROXY_HEADERS': 'true',
                        'DJANGO_SESSION_COOKIE_SECURE': 'true', 'DJANGO_CSRF_COOKIE_SECURE': 'true',
@@ -60,7 +60,7 @@ class ContainerConfigurationTests(SimpleTestCase):
         spec = importlib.util.spec_from_file_location('container_entrypoint', settings.BASE_DIR / 'docker/entrypoint.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'DJANGO_DB_PATH': str(Path(folder)/'db.sqlite3'), 'DJANGO_MEDIA_ROOT': str(Path(folder)/'media'), 'RUN_MIGRATIONS': 'true'}), patch.object(module.subprocess, 'run') as run, patch.object(module.os, 'execvp') as execute:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'DJANGO_DB_ENGINE': 'sqlite', 'DJANGO_DB_PATH': str(Path(folder)/'db.sqlite3'), 'DJANGO_MEDIA_ROOT': str(Path(folder)/'media'), 'RUN_MIGRATIONS': 'true'}), patch.object(module.subprocess, 'run') as run, patch.object(module.os, 'execvp') as execute:
             args = ['gunicorn', 'config.wsgi:application']
             module.main(args)
             run.assert_called_once_with([sys.executable, 'manage.py', 'migrate', '--noinput'], check=True)
