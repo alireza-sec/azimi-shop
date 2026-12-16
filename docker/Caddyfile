@@ -1,0 +1,4 @@
+{$SHOP_DOMAIN:azimi-shop.ir} {
+	encode zstd gzip
+	reverse_proxy web:8000
+}

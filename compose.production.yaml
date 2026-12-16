@@ -1,0 +1,89 @@
+name: azimi-shop-production
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      SHOP_DOMAIN: ${SHOP_DOMAIN:-azimi-shop.ir}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+    logging: *logging
+
+  web:
+    build: .
+    image: azimi-shop:production
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DJANGO_DB_ENGINE: postgresql
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+      DJANGO_DEBUG: "false"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env.production}
+      DJANGO_ALLOWED_HOSTS: ${SHOP_DOMAIN:-azimi-shop.ir}
+      DJANGO_CSRF_TRUSTED_ORIGINS: https://${SHOP_DOMAIN:-azimi-shop.ir}
+      DJANGO_TRUST_PROXY_HEADERS: "true"
+      DJANGO_SECURE_SSL_REDIRECT: "true"
+      DJANGO_SECURE_HSTS_SECONDS: "86400"
+      DJANGO_SESSION_COOKIE_SECURE: "true"
+      DJANGO_CSRF_COOKIE_SECURE: "true"
+    volumes:
+      - shop_media:/data/media
+    networks:
+      - edge
+      - database
+    stop_grace_period: 40s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *logging
+
+  db:
+    build: ./docker/postgres
+    image: azimi-shop-postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in .env.production}
+      SHOP_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$SHOP_DB_PASSWORD\" psql -w -h 127.0.0.1 -U azimi_shop -d azimi_shop -Atqc 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+    logging: *logging
+
+networks:
+  edge:
+  database:
+    internal: true
+
+volumes:
+  postgres_data:
+  shop_media:
+  caddy_data:
+  caddy_config:

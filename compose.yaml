@@ -6,6 +6,7 @@ services:
     init: true
     env_file: .env
     environment:
+      DJANGO_DB_ENGINE: sqlite
       DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY in .env}
       DJANGO_DB_PATH: /data/db.sqlite3

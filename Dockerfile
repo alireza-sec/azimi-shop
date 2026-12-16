@@ -12,7 +12,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY --chmod=u=rwX,go=rX . .
 # Build assets without embedding a runtime secret or requiring a database.
 RUN DJANGO_SECRET_KEY=build-only-static-collection-key python manage.py collectstatic --noinput \
     && groupadd --gid 10001 shop \
