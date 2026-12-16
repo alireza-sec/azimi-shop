@@ -40,7 +40,7 @@ def create_order_from_cart(*, user, shipping_address, phone, notes="", recipient
             product.id: product
             for product in Product.objects.select_for_update().filter(
                 id__in=[item.product_id for item in cart_items]
-            )
+            ).order_by('pk')
         }
 
         for item in cart_items:
@@ -102,14 +102,24 @@ def change_order_status(*, order_id, new_status, actor, internal_notes=None):
         raise ValidationError('Invalid order status transition. Cancelled and delivered orders cannot be reopened.')
     if internal_notes is not None:
         order.internal_notes = internal_notes
-    if new_status == 'cancelled' and previous != 'cancelled' and not order.stock_restored:
-        for item in order.items.order_by('product_id'):
-            product = Product.objects.select_for_update().get(pk=item.product_id)
+    restore_stock = new_status == 'cancelled' and previous != 'cancelled' and not order.stock_restored
+    if restore_stock:
+        items = list(order.items.order_by('product_id'))
+        products = {
+            product.pk: product
+            for product in Product.objects.select_for_update().filter(
+                pk__in=[item.product_id for item in items]
+            ).order_by('pk')
+        }
+    if new_status != previous:
+        # Match checkout: lock products first, then update order and product list revisions.
+        OrderStatusHistory.objects.create(order=order, previous_status=previous, new_status=new_status, changed_by=actor)
+    if restore_stock:
+        for item in items:
+            product = products[item.product_id]
             product.quantity += item.quantity
             product.save(update_fields=['quantity', 'updated_at'], stock_reason='cancellation', stock_actor=actor, stock_order=order)
         order.stock_restored = True
-    if new_status != previous:
-        OrderStatusHistory.objects.create(order=order, previous_status=previous, new_status=new_status, changed_by=actor)
     from django.utils import timezone
     Order.objects.filter(pk=order.pk).update(status=new_status, internal_notes=order.internal_notes, stock_restored=order.stock_restored, updated_at=timezone.now())
     order.refresh_from_db()
