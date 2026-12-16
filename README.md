@@ -1,5 +1,11 @@
 # Shop
 
+## Production at azimi-shop.ir
+
+Use the [production deployment guide](docs/production.md) for the Docker Compose
+stack with Caddy HTTPS, Gunicorn, and PostgreSQL. The Docker commands below use the
+local SQLite stack.
+
 ## Docker
 
 The image runs Django and the existing Vue frontend together with Gunicorn and
