@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.db import DatabaseError
-from django.test import TestCase, SimpleTestCase, override_settings
+from django.test import Client, TestCase, SimpleTestCase, override_settings
 
 
 class HealthcheckTests(TestCase):
@@ -68,3 +68,26 @@ class ContainerConfigurationTests(SimpleTestCase):
             run.reset_mock()
             module.main(['python', 'manage.py', 'createsuperuser'])
             run.assert_not_called()
+
+
+class PublicAuthenticationTests(TestCase):
+    def test_registration_requires_csrf_and_applies_django_password_validation(self):
+        client = Client(enforce_csrf_checks=True)
+        register = '/api/auth/register/'
+        credentials = {'username': 'staging-customer', 'password': '12345678'}
+
+        self.assertEqual(client.post(register, credentials).status_code, 403)
+        client.get('/')
+        csrf = client.cookies['csrftoken'].value
+        self.assertEqual(client.post(register, credentials, HTTP_X_CSRFTOKEN=csrf).status_code, 400)
+
+        credentials['password'] = 'river-arch-motif-passphrase'
+        self.assertEqual(client.post(register, credentials, HTTP_X_CSRFTOKEN=csrf).status_code, 201)
+        self.assertEqual(client.get('/api/auth/me/').json()['username'], 'staging-customer')
+
+        other_client = Client(enforce_csrf_checks=True)
+        login = '/api/auth/login/'
+        self.assertEqual(other_client.post(login, credentials).status_code, 403)
+        other_client.get('/')
+        csrf = other_client.cookies['csrftoken'].value
+        self.assertEqual(other_client.post(login, credentials, HTTP_X_CSRFTOKEN=csrf).status_code, 200)

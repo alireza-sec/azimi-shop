@@ -45,7 +45,10 @@ reachable only on the Docker networks used by this stack.
    with browser preload disabled.
 4. Open the storefront at `https://azimi-shop.ir/` and verify sign-in, cart,
    and order placement with a test account. Open `/crm/` or `/admin/` to
-   configure products, inventory, and delivery methods.
+   configure products, inventory, and delivery methods. Production temporarily
+   blocks sign-in from an IP address after 10 failed attempts within 15 minutes.
+   If your hosting provider puts another proxy in front of Caddy, verify how
+   Caddy identifies client IP addresses before inviting customers.
 
 PostgreSQL 17 stores data in `postgres_data`. The app connects as the
 non-superuser `azimi_shop`. Caddy stores certificates in `caddy_data` and
@@ -109,11 +112,12 @@ SQLite checkout using the same application revision:
 
 ```sh
 umask 077
+mkdir -p backups
 DJANGO_DB_ENGINE=sqlite DJANGO_DB_PATH=/path/to/db.sqlite3 \
   python manage.py dumpdata --natural-foreign \
   --exclude contenttypes --exclude auth.permission --exclude sessions \
   --exclude shop.listsnapshot --exclude shop.listsnapshotpage \
-  > azimi-shop-import.json
+  > backups/azimi-shop-import.json
 ```
 
 Transfer the fixture securely to the production host. Start the database and
@@ -121,7 +125,7 @@ web services to run migrations, import the fixture, and then start Caddy:
 
 ```sh
 shop_compose up --build -d --wait --wait-timeout 180 db web
-shop_compose exec -T web python manage.py loaddata --format=json - < azimi-shop-import.json
+shop_compose exec -T web python manage.py loaddata --format=json - < backups/azimi-shop-import.json
 shop_compose up -d --wait --wait-timeout 180
 ```
 

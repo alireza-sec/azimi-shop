@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+from datetime import timedelta
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -84,6 +85,21 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+if env_bool('DJANGO_LOGIN_THROTTLE'):
+    INSTALLED_APPS += ['axes']
+    MIDDLEWARE += ['axes.middleware.AxesMiddleware']
+    AUTHENTICATION_BACKENDS = [
+        'axes.backends.AxesStandaloneBackend',
+        'django.contrib.auth.backends.ModelBackend',
+    ]
+    AXES_FAILURE_LIMIT = 10
+    AXES_COOLOFF_TIME = timedelta(minutes=15)
+    AXES_LOCKOUT_PARAMETERS = ['ip_address']
+    AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = False
+    AXES_IPWARE_META_PRECEDENCE_ORDER = (
+        ['HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR'] if env_bool('DJANGO_TRUST_PROXY_HEADERS') else ['REMOTE_ADDR']
+    )
 
 ROOT_URLCONF = 'config.urls'
 
