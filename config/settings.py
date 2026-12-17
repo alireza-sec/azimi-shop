@@ -11,7 +11,10 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+from datetime import timedelta
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -35,7 +38,6 @@ SECRET_KEY = 'django-insecure-nliy%i)ijczrxp(%=$swyj)7u=+#--($_1=ocjyv)_)d8u106x
 DEBUG = os.environ.get('DJANGO_DEBUG', 'true').lower() in {'1', 'true', 'yes'}
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', SECRET_KEY)
 if not DEBUG and not os.environ.get('DJANGO_SECRET_KEY'):
-    from django.core.exceptions import ImproperlyConfigured
     raise ImproperlyConfigured('Set DJANGO_SECRET_KEY when DJANGO_DEBUG=false.')
 
 ALLOWED_HOSTS = [
@@ -46,6 +48,7 @@ ALLOWED_HOSTS = [
 
 CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
 SECURE_SSL_REDIRECT = env_bool('DJANGO_SECURE_SSL_REDIRECT')
+SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_SECURE_HSTS_SECONDS', '0'))
 SESSION_COOKIE_SECURE = env_bool('DJANGO_SESSION_COOKIE_SECURE')
 CSRF_COOKIE_SECURE = env_bool('DJANGO_CSRF_COOKIE_SECURE')
 SECURE_REDIRECT_EXEMPT = [r'^healthz/$']
@@ -83,6 +86,21 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
+if env_bool('DJANGO_LOGIN_THROTTLE'):
+    INSTALLED_APPS += ['axes']
+    MIDDLEWARE += ['axes.middleware.AxesMiddleware']
+    AUTHENTICATION_BACKENDS = [
+        'axes.backends.AxesStandaloneBackend',
+        'django.contrib.auth.backends.ModelBackend',
+    ]
+    AXES_FAILURE_LIMIT = 10
+    AXES_COOLOFF_TIME = timedelta(minutes=15)
+    AXES_LOCKOUT_PARAMETERS = ['ip_address']
+    AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = False
+    AXES_IPWARE_META_PRECEDENCE_ORDER = (
+        ['HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR'] if env_bool('DJANGO_TRUST_PROXY_HEADERS') else ['REMOTE_ADDR']
+    )
+
 ROOT_URLCONF = 'config.urls'
 
 TEMPLATES = [
@@ -106,13 +124,31 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
+database_engine = os.environ.get('DJANGO_DB_ENGINE', 'sqlite')
+if database_engine == 'postgresql':
+    if not os.environ.get('POSTGRES_PASSWORD'):
+        raise ImproperlyConfigured('Set POSTGRES_PASSWORD when DJANGO_DB_ENGINE=postgresql.')
+    database = {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': os.environ.get('POSTGRES_DB', 'azimi_shop'),
+        'USER': os.environ.get('POSTGRES_USER', 'azimi_shop'),
+        'PASSWORD': os.environ['POSTGRES_PASSWORD'],
+        'HOST': os.environ.get('POSTGRES_HOST', 'db'),
+        'PORT': os.environ.get('POSTGRES_PORT', '5432'),
+        'CONN_MAX_AGE': 60,
+        'CONN_HEALTH_CHECKS': True,
+        'OPTIONS': {'connect_timeout': 5},
+    }
+elif database_engine == 'sqlite':
+    database = {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': Path(os.environ.get('DJANGO_DB_PATH', str(BASE_DIR / 'db.sqlite3'))),
         'OPTIONS': {'timeout': 20},
     }
-}
+else:
+    raise ImproperlyConfigured('DJANGO_DB_ENGINE must be sqlite or postgresql.')
+
+DATABASES = {'default': database}
 
 
 # Password validation

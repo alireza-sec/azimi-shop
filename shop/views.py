@@ -1,5 +1,6 @@
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
 from django.shortcuts import get_object_or_404, render, redirect
 from django import forms
 from django.db import transaction
@@ -7,6 +8,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils import translation
 from django.views.decorators.http import require_POST
+from django.views.decorators.csrf import csrf_protect
 from django.core.exceptions import ValidationError
 from django.http import JsonResponse
 from django.utils.cache import get_conditional_response
@@ -226,27 +228,43 @@ def orders(request):
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@csrf_protect
 def register(request):
-    username = request.data.get('username', '').strip()
+    username = request.data.get('username', '')
     password = request.data.get('password', '')
-    if not username or len(password) < 6:
-        return Response({'detail': 'Username and password (at least 6 characters) are required.'}, status=400)
-    if User.objects.filter(username=username).exists():
+    first_name = request.data.get('first_name', '')
+    if not all(isinstance(value, str) for value in (username, password, first_name)):
+        return Response({'detail': 'Enter a valid username, password, and name.'}, status=400)
+    username = User.normalize_username(username.strip())
+    first_name = first_name.strip()
+    user = User(username=username, first_name=first_name)
+    try:
+        user.clean_fields(exclude={'password'})
+        validate_password(password, user)
+    except ValidationError as error:
+        return Response({'detail': ' '.join(error.messages)}, status=400)
+    user.set_password(password)
+    user, created = User.objects.get_or_create(username=username, defaults={
+        'password': user.password, 'first_name': first_name,
+    })
+    if not created:
         return Response({'detail': 'This username is already registered.'}, status=400)
-    user = User.objects.create_user(username=username, password=password,
-                                    first_name=request.data.get('first_name', '').strip())
-    auth_login(request, user)
+    auth_login(request._request, user, backend='django.contrib.auth.backends.ModelBackend')
     return Response({'authenticated': True, 'username': user.username, 'is_staff': user.is_staff}, status=201)
 
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
+@csrf_protect
 def login(request):
-    user = authenticate(request, username=request.data.get('username', ''),
-                        password=request.data.get('password', ''))
+    username = request.data.get('username', '')
+    password = request.data.get('password', '')
+    if not isinstance(username, str) or not isinstance(password, str):
+        return Response({'detail': 'Invalid username or password.'}, status=400)
+    user = authenticate(request._request, username=username, password=password)
     if not user:
         return Response({'detail': 'Invalid username or password.'}, status=400)
-    auth_login(request, user)
+    auth_login(request._request, user)
     return Response({'authenticated': True, 'username': user.username, 'is_staff': user.is_staff})
 
 

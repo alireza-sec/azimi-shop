@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from django.conf import settings
 from django.db import DatabaseError
-from django.test import TestCase, SimpleTestCase, override_settings
+from django.test import Client, TestCase, SimpleTestCase, override_settings
 
 
 class HealthcheckTests(TestCase):
@@ -39,7 +39,7 @@ class ContainerConfigurationTests(SimpleTestCase):
         environment = {**os.environ, 'DJANGO_SETTINGS_MODULE': 'config.settings',
                        'DJANGO_DEBUG': 'false', 'DJANGO_SECRET_KEY': 'test-only-container-key',
                        'DJANGO_ALLOWED_HOSTS': 'shop.example, localhost',
-                       'DJANGO_DB_PATH': '/data/test.sqlite3', 'DJANGO_MEDIA_ROOT': '/data/media',
+                       'DJANGO_DB_ENGINE': 'sqlite', 'DJANGO_DB_PATH': '/data/test.sqlite3', 'DJANGO_MEDIA_ROOT': '/data/media',
                        'DJANGO_CSRF_TRUSTED_ORIGINS': 'https://shop.example',
                        'DJANGO_TRUST_PROXY_HEADERS': 'true',
                        'DJANGO_SESSION_COOKIE_SECURE': 'true', 'DJANGO_CSRF_COOKIE_SECURE': 'true',
@@ -60,7 +60,7 @@ class ContainerConfigurationTests(SimpleTestCase):
         spec = importlib.util.spec_from_file_location('container_entrypoint', settings.BASE_DIR / 'docker/entrypoint.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'DJANGO_DB_PATH': str(Path(folder)/'db.sqlite3'), 'DJANGO_MEDIA_ROOT': str(Path(folder)/'media'), 'RUN_MIGRATIONS': 'true'}), patch.object(module.subprocess, 'run') as run, patch.object(module.os, 'execvp') as execute:
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'DJANGO_DB_ENGINE': 'sqlite', 'DJANGO_DB_PATH': str(Path(folder)/'db.sqlite3'), 'DJANGO_MEDIA_ROOT': str(Path(folder)/'media'), 'RUN_MIGRATIONS': 'true'}), patch.object(module.subprocess, 'run') as run, patch.object(module.os, 'execvp') as execute:
             args = ['gunicorn', 'config.wsgi:application']
             module.main(args)
             run.assert_called_once_with([sys.executable, 'manage.py', 'migrate', '--noinput'], check=True)
@@ -68,3 +68,26 @@ class ContainerConfigurationTests(SimpleTestCase):
             run.reset_mock()
             module.main(['python', 'manage.py', 'createsuperuser'])
             run.assert_not_called()
+
+
+class PublicAuthenticationTests(TestCase):
+    def test_registration_requires_csrf_and_applies_django_password_validation(self):
+        client = Client(enforce_csrf_checks=True)
+        register = '/api/auth/register/'
+        credentials = {'username': 'staging-customer', 'password': '12345678'}
+
+        self.assertEqual(client.post(register, credentials).status_code, 403)
+        client.get('/')
+        csrf = client.cookies['csrftoken'].value
+        self.assertEqual(client.post(register, credentials, HTTP_X_CSRFTOKEN=csrf).status_code, 400)
+
+        credentials['password'] = 'river-arch-motif-passphrase'
+        self.assertEqual(client.post(register, credentials, HTTP_X_CSRFTOKEN=csrf).status_code, 201)
+        self.assertEqual(client.get('/api/auth/me/').json()['username'], 'staging-customer')
+
+        other_client = Client(enforce_csrf_checks=True)
+        login = '/api/auth/login/'
+        self.assertEqual(other_client.post(login, credentials).status_code, 403)
+        other_client.get('/')
+        csrf = other_client.cookies['csrftoken'].value
+        self.assertEqual(other_client.post(login, credentials, HTTP_X_CSRFTOKEN=csrf).status_code, 200)
